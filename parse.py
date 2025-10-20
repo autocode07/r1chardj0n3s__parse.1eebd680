@@ -503,24 +503,31 @@ class FixedTzOffset(tzinfo):
     ZERO = timedelta(0)
 
     def __init__(self, offset, name):
-        self._offset = timedelta(minutes=offset)
-        self._name = name
+        """Initialize with offset in minutes and timezone name"""
+        self.__offset = timedelta(minutes=offset)
+        self.__name = name
 
     def __repr__(self):
-        return '<%s %s %s>' % (self.__class__.__name__, self._name,
-            self._offset)
+        """Return a string representation of the timezone"""
+        return f"FixedTzOffset({self.__offset.total_seconds() // 60:.0f}, {self.__name!r})"
 
     def utcoffset(self, dt):
-        return self._offset
+        """Return the UTC offset for this timezone"""
+        return self.__offset
 
     def tzname(self, dt):
-        return self._name
+        """Return the timezone name"""
+        return self.__name
 
     def dst(self, dt):
+        """Return the daylight saving time offset (always zero for fixed offset)"""
         return self.ZERO
 
     def __eq__(self, other):
-        return self._name == other._name and self._offset == other._offset
+        """Check equality with another timezone object"""
+        if not isinstance(other, FixedTzOffset):
+            return False
+        return self.__offset == other.__offset and self.__name == other.__name
 
 
 MONTHS_MAP = dict(
