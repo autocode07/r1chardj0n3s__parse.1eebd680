@@ -1165,11 +1165,8 @@ class ResultIterator(object):
     Each element is a Result instance.
     '''
     def __init__(self, parser, string, pos, endpos, evaluate_result=True):
-        self.parser = parser
-        self.string = string
-        self.pos = pos
-        self.endpos = endpos
-        self.evaluate_result = evaluate_result
+        """TODO: Implement this function"""
+        pass
 
     def __iter__(self):
         return self
