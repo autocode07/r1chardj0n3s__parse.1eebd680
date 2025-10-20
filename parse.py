@@ -819,24 +819,8 @@ class Parser(object):
         return ResultIterator(self, string, pos, endpos, evaluate_result=evaluate_result)
 
     def _expand_named_fields(self, named_fields):
-        result = {}
-        for field, value in named_fields.items():
-            # split 'aaa[bbb][ccc]...' into 'aaa' and '[bbb][ccc]...'
-            basename, subkeys = re.match(r'([^\[]+)(.*)', field).groups()
-
-            # create nested dictionaries {'aaa': {'bbb': {'ccc': ...}}}
-            d = result
-            k = basename
-
-            if subkeys:
-                for subkey in re.findall(r'\[[^\]]+\]', subkeys):
-                    d = d.setdefault(k,{})
-                    k = subkey[1:-1]
-
-            # assign the value to the last key
-            d[k] = value
-
-        return result
+        """TODO: Implement this function"""
+        pass
 
     def evaluate_result(self, m):
         '''Generate a Result instance for the given regex match object'''
