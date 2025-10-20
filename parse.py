@@ -489,7 +489,7 @@ def int_convert(base):
 
         chars = CHARS[:base]
         string = re.sub('[^%s]' % chars, '', string.lower())
-        return sign * int(string, base)
+        return int(string, base) * sign
     return f
 
 
