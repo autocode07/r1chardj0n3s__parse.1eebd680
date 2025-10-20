@@ -699,73 +699,6 @@ PARSE_RE = re.compile(r"""({{|}}|{\w*(?:(?:\.\w+)|(?:\[[^\]]+\]))*(?::[^}]+)?})"
 class Parser(object):
     '''Encapsulate a format string that may be used to parse other strings.
     '''
-    def __init__(self, format, extra_types=None, case_sensitive=False):
-        # a mapping of a name as in {hello.world} to a regex-group compatible
-        # name, like hello__world Its used to prevent the transformation of
-        # name-to-group and group to name to fail subtly, such as in:
-        # hello_.world-> hello___world->hello._world
-        self._group_to_name_map = {}
-        # also store the original field name to group name mapping to allow
-        # multiple instances of a name in the format string
-        self._name_to_group_map = {}
-        # and to sanity check the repeated instances store away the first
-        # field type specification for the named field
-        self._name_types = {}
-
-        self._format = format
-        if extra_types is None:
-            extra_types = {}
-        self._extra_types = extra_types
-        if case_sensitive:
-            self._re_flags = re.DOTALL
-        else:
-            self._re_flags = re.IGNORECASE | re.DOTALL
-        self._fixed_fields = []
-        self._named_fields = []
-        self._group_index = 0
-        self._type_conversions = {}
-        self._expression = self._generate_expression()
-        self.__search_re = None
-        self.__match_re = None
-
-        log.debug('format %r -> %r', format, self._expression)
-
-    def __repr__(self):
-        if len(self._format) > 20:
-            return '<%s %r>' % (self.__class__.__name__,
-                self._format[:17] + '...')
-        return '<%s %r>' % (self.__class__.__name__, self._format)
-
-    @property
-    def _search_re(self):
-        if self.__search_re is None:
-            try:
-                self.__search_re = re.compile(self._expression, self._re_flags)
-            except AssertionError:
-                # access error through sys to keep py3k and backward compat
-                e = str(sys.exc_info()[1])
-                if e.endswith('this version only supports 100 named groups'):
-                    raise TooManyFields('sorry, you are attempting to parse '
-                        'too many complex fields')
-        return self.__search_re
-
-    @property
-    def _match_re(self):
-        if self.__match_re is None:
-            expression = r'^%s$' % self._expression
-            try:
-                self.__match_re = re.compile(expression, self._re_flags)
-            except AssertionError:
-                # access error through sys to keep py3k and backward compat
-                e = str(sys.exc_info()[1])
-                if e.endswith('this version only supports 100 named groups'):
-                    raise TooManyFields('sorry, you are attempting to parse '
-                        'too many complex fields')
-            except re.error:
-                raise NotImplementedError("Group names (e.g. (?P<name>) can "
-                    "cause failure, as they are not escaped properly: '%s'" %
-                    expression)
-        return self.__match_re
 
     def parse(self, string, evaluate_result=True):
         '''Match my format to the string exactly.
@@ -780,63 +713,6 @@ class Parser(object):
             return self.evaluate_result(m)
         else:
             return Match(self, m)
-
-    def search(self, string, pos=0, endpos=None, evaluate_result=True):
-        '''Search the string for my format.
-
-        Optionally start the search at "pos" character index and limit the
-        search to a maximum index of endpos - equivalent to
-        search(string[:endpos]).
-
-        If the ``evaluate_result`` argument is set to ``False`` a
-        Match instance is returned instead of the actual Result instance.
-
-        Return either a Result instance or None if there's no match.
-        '''
-        if endpos is None:
-            endpos = len(string)
-        m = self._search_re.search(string, pos, endpos)
-        if m is None:
-            return None
-
-        if evaluate_result:
-            return self.evaluate_result(m)
-        else:
-            return Match(self, m)
-
-    def findall(self, string, pos=0, endpos=None, extra_types=None, evaluate_result=True):
-        '''Search "string" for all occurrences of "format".
-
-        Optionally start the search at "pos" character index and limit the
-        search to a maximum index of endpos - equivalent to
-        search(string[:endpos]).
-
-        Returns an iterator that holds Result or Match instances for each format match
-        found.
-        '''
-        if endpos is None:
-            endpos = len(string)
-        return ResultIterator(self, string, pos, endpos, evaluate_result=evaluate_result)
-
-    def _expand_named_fields(self, named_fields):
-        result = {}
-        for field, value in named_fields.items():
-            # split 'aaa[bbb][ccc]...' into 'aaa' and '[bbb][ccc]...'
-            basename, subkeys = re.match(r'([^\[]+)(.*)', field).groups()
-
-            # create nested dictionaries {'aaa': {'bbb': {'ccc': ...}}}
-            d = result
-            k = basename
-
-            if subkeys:
-                for subkey in re.findall(r'\[[^\]]+\]', subkeys):
-                    d = d.setdefault(k,{})
-                    k = subkey[1:-1]
-
-            # assign the value to the last key
-            d[k] = value
-
-        return result
 
     def evaluate_result(self, m):
         '''Generate a Result instance for the given regex match object'''
@@ -869,47 +745,78 @@ class Parser(object):
         # and that's our result
         return Result(fixed_fields, self._expand_named_fields(named_fields), spans)
 
-    def _regex_replace(self, match):
-        return '\\' + match.group(1)
+    def _expand_named_fields(self, named_fields):
+        result = {}
+        for field, value in named_fields.items():
+            # split 'aaa[bbb][ccc]...' into 'aaa' and '[bbb][ccc]...'
+            basename, subkeys = re.match(r'([^\[]+)(.*)', field).groups()
 
-    def _generate_expression(self):
-        # turn my _format attribute into the _expression attribute
-        e = []
-        for part in PARSE_RE.split(self._format):
-            if not part:
-                continue
-            elif part == '{{':
-                e.append(r'\{')
-            elif part == '}}':
-                e.append(r'\}')
-            elif part[0] == '{':
-                # this will be a braces-delimited field to handle
-                e.append(self._handle_field(part))
-            else:
-                # just some text to match
-                e.append(REGEX_SAFETY.sub(self._regex_replace, part))
-        return ''.join(e)
+            # create nested dictionaries {'aaa': {'bbb': {'ccc': ...}}}
+            d = result
+            k = basename
 
-    def _to_group_name(self, field):
-        # return a version of field which can be used as capture group, even
-        # though it might contain '.'
-        group = field.replace('.', '_').replace('[', '_').replace(']', '_')
+            if subkeys:
+                for subkey in re.findall(r'\[[^\]]+\]', subkeys):
+                    d = d.setdefault(k,{})
+                    k = subkey[1:-1]
 
-        # make sure we don't collide ("a.b" colliding with "a_b")
-        n = 1
-        while group in self._group_to_name_map:
-            n += 1
-            if '.' in field:
-                group = field.replace('.', '_' * n)
-            elif '_' in field:
-                group = field.replace('_', '_' * n)
-            else:
-                raise KeyError('duplicated group name %r' % (field,))
+            # assign the value to the last key
+            d[k] = value
 
-        # save off the mapping
-        self._group_to_name_map[group] = field
-        self._name_to_group_map[field] = group
-        return group
+        return result
+
+    def search(self, string, pos=0, endpos=None, evaluate_result=True):
+        '''Search the string for my format.
+
+        Optionally start the search at "pos" character index and limit the
+        search to a maximum index of endpos - equivalent to
+        search(string[:endpos]).
+
+        If the ``evaluate_result`` argument is set to ``False`` a
+        Match instance is returned instead of the actual Result instance.
+
+        Return either a Result instance or None if there's no match.
+        '''
+        if endpos is None:
+            endpos = len(string)
+        m = self._search_re.search(string, pos, endpos)
+        if m is None:
+            return None
+
+        if evaluate_result:
+            return self.evaluate_result(m)
+        else:
+            return Match(self, m)
+    def __init__(self, format, extra_types=None, case_sensitive=False):
+        # a mapping of a name as in {hello.world} to a regex-group compatible
+        # name, like hello__world Its used to prevent the transformation of
+        # name-to-group and group to name to fail subtly, such as in:
+        # hello_.world-> hello___world->hello._world
+        self._group_to_name_map = {}
+        # also store the original field name to group name mapping to allow
+        # multiple instances of a name in the format string
+        self._name_to_group_map = {}
+        # and to sanity check the repeated instances store away the first
+        # field type specification for the named field
+        self._name_types = {}
+
+        self._format = format
+        if extra_types is None:
+            extra_types = {}
+        self._extra_types = extra_types
+        if case_sensitive:
+            self._re_flags = re.DOTALL
+        else:
+            self._re_flags = re.IGNORECASE | re.DOTALL
+        self._fixed_fields = []
+        self._named_fields = []
+        self._group_index = 0
+        self._type_conversions = {}
+        self._expression = self._generate_expression()
+        self.__search_re = None
+        self.__match_re = None
+
+        log.debug('format %r -> %r', format, self._expression)
 
     def _handle_field(self, field):
         # first: lose the braces
@@ -1121,6 +1028,99 @@ class Parser(object):
             s = '%s*%s%s*' % (fill, s, fill)
 
         return s
+
+    def __repr__(self):
+        if len(self._format) > 20:
+            return '<%s %r>' % (self.__class__.__name__,
+                self._format[:17] + '...')
+        return '<%s %r>' % (self.__class__.__name__, self._format)
+
+    def _generate_expression(self):
+        # turn my _format attribute into the _expression attribute
+        e = []
+        for part in PARSE_RE.split(self._format):
+            if not part:
+                continue
+            elif part == '{{':
+                e.append(r'\{')
+            elif part == '}}':
+                e.append(r'\}')
+            elif part[0] == '{':
+                # this will be a braces-delimited field to handle
+                e.append(self._handle_field(part))
+            else:
+                # just some text to match
+                e.append(REGEX_SAFETY.sub(self._regex_replace, part))
+        return ''.join(e)
+
+    @property
+    def _match_re(self):
+        if self.__match_re is None:
+            expression = r'^%s$' % self._expression
+            try:
+                self.__match_re = re.compile(expression, self._re_flags)
+            except AssertionError:
+                # access error through sys to keep py3k and backward compat
+                e = str(sys.exc_info()[1])
+                if e.endswith('this version only supports 100 named groups'):
+                    raise TooManyFields('sorry, you are attempting to parse '
+                        'too many complex fields')
+            except re.error:
+                raise NotImplementedError("Group names (e.g. (?P<name>) can "
+                    "cause failure, as they are not escaped properly: '%s'" %
+                    expression)
+        return self.__match_re
+
+    @property
+    def _search_re(self):
+        if self.__search_re is None:
+            try:
+                self.__search_re = re.compile(self._expression, self._re_flags)
+            except AssertionError:
+                # access error through sys to keep py3k and backward compat
+                e = str(sys.exc_info()[1])
+                if e.endswith('this version only supports 100 named groups'):
+                    raise TooManyFields('sorry, you are attempting to parse '
+                        'too many complex fields')
+        return self.__search_re
+
+    def _regex_replace(self, match):
+        return '\\' + match.group(1)
+
+    def findall(self, string, pos=0, endpos=None, extra_types=None, evaluate_result=True):
+        '''Search "string" for all occurrences of "format".
+
+        Optionally start the search at "pos" character index and limit the
+        search to a maximum index of endpos - equivalent to
+        search(string[:endpos]).
+
+        Returns an iterator that holds Result or Match instances for each format match
+        found.
+        '''
+        if endpos is None:
+            endpos = len(string)
+        return ResultIterator(self, string, pos, endpos, evaluate_result=evaluate_result)
+
+    def _to_group_name(self, field):
+        # return a version of field which can be used as capture group, even
+        # though it might contain '.'
+        group = field.replace('.', '_').replace('[', '_').replace(']', '_')
+
+        # make sure we don't collide ("a.b" colliding with "a_b")
+        n = 1
+        while group in self._group_to_name_map:
+            n += 1
+            if '.' in field:
+                group = field.replace('.', '_' * n)
+            elif '_' in field:
+                group = field.replace('_', '_' * n)
+            else:
+                raise KeyError('duplicated group name %r' % (field,))
+
+        # save off the mapping
+        self._group_to_name_map[group] = field
+        self._name_to_group_map[field] = group
+        return group
 
 
 class Result(object):
