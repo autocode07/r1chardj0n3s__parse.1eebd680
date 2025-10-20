@@ -552,10 +552,10 @@ def date_convert(string, match, ymd=None, mdy=None, dmy=None,
     '''
     groups = match.groups()
     time_only = False
-    if mm and dd:
-        y=datetime.today().year
-        m=groups[mm]
-        d=groups[dd]
+    if mm is not None and dd is not None:
+        y = datetime.today().year
+        m = groups[mm]
+        d = groups[dd]
     elif ymd is not None:
         y, m, d = re.split(r'[-/\s]', groups[ymd])
     elif mdy is not None:
