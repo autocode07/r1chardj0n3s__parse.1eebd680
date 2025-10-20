@@ -696,7 +696,7 @@ def extract_format(format, extra_types):
 PARSE_RE = re.compile(r"""({{|}}|{\w*(?:(?:\.\w+)|(?:\[[^\]]+\]))*(?::[^}]+)?})""")
 
 
-class Parser(object):
+class Parser():
     '''Encapsulate a format string that may be used to parse other strings.
     '''
     def __init__(self, format, extra_types=None, case_sensitive=False):
