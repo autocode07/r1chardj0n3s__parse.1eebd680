@@ -756,8 +756,6 @@ class Parser(object):
             try:
                 self.__match_re = re.compile(expression, self._re_flags)
             except AssertionError:
-                # access error through sys to keep py3k and backward compat
-                e = str(sys.exc_info()[1])
                 if e.endswith('this version only supports 100 named groups'):
                     raise TooManyFields('sorry, you are attempting to parse '
                         'too many complex fields')
