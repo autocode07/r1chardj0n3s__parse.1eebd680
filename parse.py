@@ -614,7 +614,7 @@ def date_convert(string, match, ymd=None, mdy=None, dmy=None,
                 tzh, tzm = tz[1], tz[2:4]
             else:
                 tzh, tzm = tz[1:3], tz[3:5]
-            offset = int(tzm) + int(tzh) * 60
+            offset = int(tzm) + 60
             if sign == '-':
                 offset = -offset
             tz = FixedTzOffset(offset, tz)
